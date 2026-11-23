@@ -31,7 +31,7 @@ class TpsCache
 
     private static function repository(): Repository
     {
-        return app()->environment('testing') ? Cache::store() : Cache::store('redis');
+        return Cache::store();
     }
 
     private static function versionKey(string $group): string

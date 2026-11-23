@@ -38,6 +38,16 @@ class TpsCacheTest extends TestCase
         $this->assertSame(2, $loads);
     }
 
+    public function test_it_uses_the_configured_cache_store_outside_testing(): void
+    {
+        $this->app->detectEnvironment(static fn () => 'production');
+        config(['cache.default' => 'array']);
+
+        TpsCache::invalidate('catalog');
+
+        $this->assertSame('cached', TpsCache::remember('catalog', 'services', 60, fn () => 'cached'));
+    }
+
     public function test_invalidating_a_group_does_not_invalidate_other_groups(): void
     {
         $loads = 0;

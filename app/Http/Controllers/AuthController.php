@@ -3,10 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\EmailVerificationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
@@ -41,6 +40,9 @@ class AuthController extends Controller
             ], 403);
         }
 
+        $user->addLoginMethod('SYSTEM');
+        $user->save();
+
         $token = $user->createToken('auth_token')->plainTextToken;
 
         return response()->json([
@@ -52,7 +54,7 @@ class AuthController extends Controller
     /**
      * Register a new system user.
      */
-    public function register(Request $request)
+    public function register(Request $request, EmailVerificationService $emailVerification)
     {
         $data = $request->validate([
             'first_name' => 'required|string|max:100',
@@ -67,16 +69,16 @@ class AuthController extends Controller
             'email'      => $data['email'],
             'password'   => Hash::make($data['password']),
             'role'       => 'CLIENT',
-            'login_provider' => 'SYSTEM',
-            'email_verified_at' => now(),
+            'login_methods' => 'SYSTEM',
             'is_active'  => 1,
         ]);
 
-        $token = $user->createToken('auth_token')->plainTextToken;
+        $emailVerification->sendCode($user);
 
         return response()->json([
-            'token' => $token,
-            'user' => $user,
+            'needs_verification' => true,
+            'email' => $user->email,
+            'message' => 'A 6-digit verification code was sent to your email.',
         ], 201);
     }
 
@@ -98,61 +100,4 @@ class AuthController extends Controller
         return response()->json(['message' => 'Logged out successfully.']);
     }
 
-    /**
-     * Handle Google Auth (via @react-oauth/google credential).
-     */
-    public function handleGoogleAuth(Request $request)
-    {
-        $credential = $request->input('credential');
-
-        if (!$credential) {
-            return response()->json(['message' => 'Google credential token is required'], 400);
-        }
-
-        // Verify the Google token using the Google API.
-        $googleResponse = Http::get("https://oauth2.googleapis.com/tokeninfo?id_token={$credential}");
-
-        if ($googleResponse->failed()) {
-            return response()->json(['message' => 'Invalid Google token'], 401);
-        }
-
-        $payload = $googleResponse->json();
-        $googleId = $payload['sub'];
-        $email = $payload['email'];
-        $firstName = $payload['given_name'] ?? 'Google';
-        $lastName = $payload['family_name'] ?? 'User';
-
-        // Find the user by google_id or email.
-        $user = User::where('google_id', $googleId)
-            ->orWhere('email', $email)
-            ->first();
-
-        if (!$user) {
-            $user = User::create([
-                'first_name' => $firstName,
-                'last_name' => $lastName,
-                'email' => $email,
-                'google_id' => $googleId,
-                'email_verified_at' => now(),
-                'password' => Hash::make(Str::random(16)), // Random password for OAuth users
-                'role' => 'CLIENT',
-                'login_provider' => 'GOOGLE',
-                'is_active' => 1,
-            ]);
-        } else {
-            if (!$user->google_id) {
-                $user->update([
-                    'google_id' => $googleId,
-                    'email_verified_at' => $user->email_verified_at ?? now()
-                ]);
-            }
-        }
-
-        $token = $user->createToken('auth_token')->plainTextToken;
-
-        return response()->json([
-            'token' => $token,
-            'user' => $user,
-        ]);
-    }
 }

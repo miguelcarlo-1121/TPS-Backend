@@ -25,7 +25,7 @@ class User extends Authenticatable
         'phone',
         'background',
         'password',
-        'login_provider',
+        'login_methods',
         'google_id',
         'facebook_id',
         'avatar_path',
@@ -65,6 +65,18 @@ class User extends Authenticatable
             'verification_expires_at' => 'datetime',
         ];
         
+    }
+
+    public function addLoginMethod(string $method): void
+    {
+        $methods = array_filter(array_map('trim', explode(',', (string) $this->login_methods)));
+        $methods[] = $method;
+        $methods = array_values(array_intersect(
+            ['SYSTEM', 'GOOGLE', 'FACEBOOK'],
+            array_unique($methods)
+        ));
+
+        $this->forceFill(['login_methods' => implode(',', $methods)]);
     }
     protected $casts = [
     'email_verified_at' => 'datetime',

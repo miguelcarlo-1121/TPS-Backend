@@ -43,7 +43,7 @@ class ProfileController extends Controller
     {
         $user = $request->user();
 
-        if ($user->login_provider !== 'SYSTEM') {
+        if (! in_array('SYSTEM', explode(',', (string) $user->login_methods), true)) {
             return response()->json([
                 'message' => 'Email can only be changed for email/password accounts.',
             ], 422);
@@ -188,7 +188,7 @@ class ProfileController extends Controller
     {
         $user = $request->user();
 
-        if ($user->login_provider !== 'SYSTEM') {
+        if (! in_array('SYSTEM', explode(',', (string) $user->login_methods), true)) {
             return response()->json([
                 'message' => 'This account signs in with Google or Facebook, so it has no password to change.',
             ], 403);

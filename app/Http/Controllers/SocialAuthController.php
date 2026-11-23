@@ -3,11 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\EmailVerificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -53,28 +53,22 @@ class SocialAuthController extends Controller
                 'email' => $email,
                 'password' => Hash::make(Str::random(40)),
                 'role' => 'CLIENT',
-                'login_provider' => 'GOOGLE',
+                'login_methods' => 'GOOGLE',
                 'google_id' => $googleId,
+                'email_verified_at' => now(),
                 'is_active' => true,
             ]);
         }
 
-        $user->login_provider = 'GOOGLE';
+        $user->addLoginMethod('GOOGLE');
         $user->google_id = $googleId;
         $user->email = $email;
+        $user->email_verified_at = $user->email_verified_at ?? now();
+        $user->verification_code = null;
+        $user->verification_expires_at = null;
 
         if (! $user->is_active) {
             return $this->error('This account is disabled.', 403);
-        }
-
-        if (! $user->email_verified_at || ! empty($user->verification_code)) {
-            $this->sendCode($user);
-
-            return response()->json([
-                'needs_verification' => true,
-                'email' => $user->email,
-                'message' => 'A 6-digit verification code was sent to your email.',
-            ], 403);
         }
 
         if (! $user->avatar_path && ! empty($payload['picture'])) {
@@ -86,7 +80,7 @@ class SocialAuthController extends Controller
         return $this->authResponse($user);
     }
 
-    public function facebook(Request $request)
+    public function facebook(Request $request, EmailVerificationService $emailVerification)
     {
         $request->validate(['access_token' => 'required|string']);
 
@@ -103,12 +97,13 @@ class SocialAuthController extends Controller
 
         if ($user && ! str_ends_with($user->email, '@facebook.local')) {
             if (! $user->email_verified_at) {
-                $this->sendCode($user);
+                $emailVerification->sendCode($user);
 
                 return $this->verificationRequired($user->email);
             }
 
-            $user->forceFill(['login_provider' => 'FACEBOOK'])->save();
+            $user->addLoginMethod('FACEBOOK');
+            $user->save();
             return $this->authResponse($user);
         }
 
@@ -119,7 +114,7 @@ class SocialAuthController extends Controller
         ]);
     }
 
-    public function facebookEmail(Request $request)
+    public function facebookEmail(Request $request, EmailVerificationService $emailVerification)
     {
         $data = $request->validate([
             'access_token' => 'required|string',
@@ -160,15 +155,16 @@ class SocialAuthController extends Controller
                 'email' => $email,
                 'password' => Hash::make(Str::random(40)),
                 'role' => 'CLIENT',
-                'login_provider' => 'FACEBOOK',
+                'login_methods' => 'FACEBOOK',
                 'facebook_id' => $profile['id'],
                 'is_active' => true,
             ]);
         } else {
             $user->forceFill([
                 'email' => $email,
-                'login_provider' => 'FACEBOOK',
-            ])->save();
+            ]);
+            $user->addLoginMethod('FACEBOOK');
+            $user->save();
         }
 
         if (! $user->is_active) {
@@ -180,7 +176,7 @@ class SocialAuthController extends Controller
             $this->saveRemoteAvatar($user, $picture);
         }
 
-        $this->sendCode($user);
+        $emailVerification->sendCode($user);
 
         return $this->verificationRequired($user->email);
     }
@@ -239,6 +235,7 @@ class SocialAuthController extends Controller
 
         if (
             ! $user ||
+            ! $user->is_active ||
             ! $user->verification_code ||
             ! $user->verification_expires_at ||
             now()->greaterThan($user->verification_expires_at) ||
@@ -256,34 +253,17 @@ class SocialAuthController extends Controller
         return $this->authResponse($user);
     }
 
-    public function resend(Request $request)
+    public function resend(Request $request, EmailVerificationService $emailVerification)
     {
         $data = $request->validate(['email' => 'required|email']);
 
         $user = User::where('email', strtolower(trim($data['email'])))->first();
 
-        if ($user && ! $user->email_verified_at) {
-            $this->sendCode($user);
+        if ($user && ! $user->email_verified_at && $user->is_active) {
+            $emailVerification->sendCode($user);
         }
 
         return response()->json(['message' => 'If the account exists, a new code was sent.']);
-    }
-
-    private function sendCode(User $user): void
-    {
-        $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
-
-        $user->forceFill([
-            'verification_code' => Hash::make($code),
-            'verification_expires_at' => now()->addMinutes(10),
-        ])->save();
-
-        Mail::raw(
-            "Your Threefold verification code is: {$code}\n\nIt expires in 10 minutes. If you did not request this, you can ignore this email.",
-            function ($message) use ($user) {
-                $message->to($user->email)->subject('Your Threefold verification code');
-            }
-        );
     }
 
     private function saveRemoteAvatar(User $user, string $url): void
