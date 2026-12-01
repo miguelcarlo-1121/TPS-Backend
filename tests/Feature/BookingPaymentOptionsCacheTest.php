@@ -36,6 +36,12 @@ class BookingPaymentOptionsCacheTest extends TestCase
             $table->string('service_id');
             $table->decimal('price', 10, 2);
         });
+        Schema::create('assessment_types', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->decimal('price', 10, 2);
+            $table->boolean('enabled');
+        });
         Schema::create('payment_methods', function (Blueprint $table) {
             $table->id();
             $table->string('name');
@@ -54,6 +60,7 @@ class BookingPaymentOptionsCacheTest extends TestCase
     protected function tearDown(): void
     {
         Schema::dropIfExists('payment_methods');
+        Schema::dropIfExists('assessment_types');
         Schema::dropIfExists('service_prices');
         Schema::dropIfExists('payment_settings');
         Schema::dropIfExists('services');
@@ -96,5 +103,42 @@ class BookingPaymentOptionsCacheTest extends TestCase
         ]));
 
         $this->assertSame(404, $unavailable->getStatusCode());
+    }
+
+    public function test_custom_assessment_service_uses_selected_assessment_type_price_and_downpayment(): void
+    {
+        DB::table('services')->insert([
+            'slug' => 'assessment-consultation',
+            'name' => 'Assessment & Consultation',
+            'enabled' => true,
+        ]);
+        DB::table('payment_settings')->insert([
+            'downpayment_percent' => 50,
+            'psychotherapy_downpayment_amount' => 250,
+            'assessment_downpayment_amount' => 300,
+            'note' => null,
+        ]);
+        DB::table('service_prices')->insert([
+            'service_id' => 'assessment',
+            'price' => 0,
+        ]);
+        DB::table('assessment_types')->insert([
+            'id' => 7,
+            'name' => 'Cognitive Assessment',
+            'price' => 1500,
+            'enabled' => true,
+        ]);
+
+        $response = (new BookingPaymentController())->options(
+            Request::create('/api/booking/payment-options', 'GET', [
+                'service' => 'assessment-consultation',
+                'assessment_type_id' => 7,
+            ])
+        );
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertEquals(1500, $response->getData(true)['price']);
+        $this->assertEquals(300, $response->getData(true)['downpayment_amount']);
+        $this->assertTrue($response->getData(true)['downpayment_allowed']);
     }
 }

@@ -60,6 +60,22 @@ class BookingPaymentController extends Controller
         return str_contains($normalizedName, 'psychotherapy');
     }
 
+    private function isAssessmentService(string $serviceSlug, $service = null): bool
+    {
+        if ($serviceSlug === 'assessment') {
+            return true;
+        }
+
+        $service ??= DB::table('services')->where('slug', $serviceSlug)->first();
+        $normalizedName = strtolower(preg_replace(
+            '/[^a-z0-9]/i',
+            '',
+            str_replace('&', 'and', (string) ($service->name ?? ''))
+        ));
+
+        return in_array($normalizedName, ['assessmentandconsultation', 'assessmentconsultation'], true);
+    }
+
     // ---------------------------------------------------------------
     // CLIENT
     // ---------------------------------------------------------------
@@ -81,20 +97,26 @@ class BookingPaymentController extends Controller
             return response()->json(['message' => 'This service is not currently available.'], 404);
         }
 
-        return response()->json(TpsCache::remember('catalog', 'payment-options:' . $identity, 60, function () use ($data, $service) {
+        $isAssessment = $this->isAssessmentService($data['service'], $service);
+
+        return response()->json(TpsCache::remember('catalog', 'payment-options:' . $identity, 60, function () use ($data, $service, $isAssessment) {
         $settings = DB::table('payment_settings')->first();
-        if ($data['service'] === 'assessment' && !empty($data['assessment_type_id'])) {
-            $typePrice = (float) DB::table('assessment_types')
-                ->where('id', $data['assessment_type_id'])
-                ->where('enabled', true)
-                ->value('price');
-            $price = $typePrice > 0 ? $typePrice : (float) DB::table('service_prices')->where('service_id', 'assessment')->value('price');
+        if ($isAssessment) {
+            $typePrice = !empty($data['assessment_type_id'])
+                ? (float) DB::table('assessment_types')
+                    ->where('id', $data['assessment_type_id'])
+                    ->where('enabled', true)
+                    ->value('price')
+                : 0;
+            $price = $typePrice > 0
+                ? $typePrice
+                : (float) DB::table('service_prices')->where('service_id', 'assessment')->value('price');
         } else {
             $price = (float) DB::table('service_prices')->where('service_id', $data['service'])->value('price');
         }
         $fixedDownpayment = $this->isPsychotherapyService($data['service'], $service)
             ? (float) ($settings->psychotherapy_downpayment_amount ?? 750)
-            : ($data['service'] === 'assessment'
+            : ($isAssessment
                 ? (float) ($settings->assessment_downpayment_amount ?? 750)
                 : null);
 
@@ -174,14 +196,19 @@ class BookingPaymentController extends Controller
                 return response()->json(['message' => 'This service is no longer available.'], 409);
             }
 
-            if ($hold->service_id === 'assessment' && $hold->assessment_type_id) {
+            $isAssessment = $this->isAssessmentService($hold->service_id, $service);
+            if ($isAssessment && $hold->assessment_type_id) {
                 $typePrice = (float) DB::table('assessment_types')
                     ->where('id', $hold->assessment_type_id)
                     ->where('enabled', true)
                     ->value('price');
-                $price = $typePrice > 0 ? $typePrice : (float) DB::table('service_prices')->where('service_id', $hold->service_id)->value('price');
+                $priceServiceId = $isAssessment ? 'assessment' : $hold->service_id;
+                $price = $typePrice > 0
+                    ? $typePrice
+                    : (float) DB::table('service_prices')->where('service_id', $priceServiceId)->value('price');
             } else {
-                $price = (float) DB::table('service_prices')->where('service_id', $hold->service_id)->value('price');
+                $priceServiceId = $isAssessment ? 'assessment' : $hold->service_id;
+                $price = (float) DB::table('service_prices')->where('service_id', $priceServiceId)->value('price');
             }
 
             if ($price <= 0) {
@@ -193,10 +220,10 @@ class BookingPaymentController extends Controller
             $assessmentDownpayment = (float) (DB::table('payment_settings')->value('assessment_downpayment_amount') ?: 750);
             $fullOnly = $this->isFullPaymentOnlyService($hold->service_id);
             $isPsychotherapy = $this->isPsychotherapyService($hold->service_id, $service);
-            $fixedDownpaymentService = $isPsychotherapy || $hold->service_id === 'assessment';
+            $fixedDownpaymentService = $isPsychotherapy || $isAssessment;
             $downAmount = $isPsychotherapy
                 ? $psychotherapyDownpayment
-                : ($hold->service_id === 'assessment'
+                : ($isAssessment
                     ? $assessmentDownpayment
                     : round($price * $percent / 100, 2));
             if ($data['type'] === 'down' && (
@@ -282,7 +309,9 @@ class BookingPaymentController extends Controller
             $hold->delete(); // booking_payments now blocks the slot
 
             $cName = $clientProfile->full_name ?: trim(($user->first_name ?? '') . ' ' . ($user->last_name ?? ''));
-            $sName = self::SERVICE_NAMES[$payment->service_id] ?? ucfirst($payment->service_id);
+            $sName = $this->isAssessmentService($payment->service_id, $service)
+                ? 'Assessment & Consultation'
+                : (self::SERVICE_NAMES[$payment->service_id] ?? ucfirst($payment->service_id));
             if ($payment->assessment_type_name) {
                 $sName .= " ({$payment->assessment_type_name})";
             }

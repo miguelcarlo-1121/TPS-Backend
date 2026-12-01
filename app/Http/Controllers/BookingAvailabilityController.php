@@ -280,6 +280,7 @@ class BookingAvailabilityController extends Controller
                 'last_name'  => $u->last_name,
                 'name'       => trim($u->first_name . ' ' . $u->last_name),
                 'role'       => $u->role,
+                'background' => $u->background,
                 'avatar_url' => $u->avatar_url
                     ?? ($u->avatar_path ? PublicStorageUrl::fromPath((string) $u->avatar_path) : null),
             ])

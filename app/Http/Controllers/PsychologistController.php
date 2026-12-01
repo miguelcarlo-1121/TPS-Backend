@@ -28,6 +28,7 @@ class PsychologistController extends Controller
                 'title'      => $u->role === 'ADMIN' ? 'Clinical Director & Lead Psychologist' : 'Licensed Psychologist & Affiliate',
                 'email'      => $u->email,
                 'phone'      => $u->phone,
+                'background' => $u->background,
                 'avatar_url' => $u->avatar_url
                     ?? ($u->avatar_path ? PublicStorageUrl::fromPath((string) $u->avatar_path) : null),
             ])
@@ -53,6 +54,7 @@ class PsychologistController extends Controller
                 'title'      => $u->role === 'ADMIN' ? 'Clinical Director & Lead Psychologist' : 'Licensed Psychologist & Affiliate',
                 'email'      => $u->email,
                 'phone'      => $u->phone,
+                'background' => $u->background,
                 'avatar_url' => $u->avatar_url
                     ?? ($u->avatar_path ? PublicStorageUrl::fromPath((string) $u->avatar_path) : null),
             ]

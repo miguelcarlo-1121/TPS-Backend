@@ -60,9 +60,35 @@ class ClientAppointmentController extends Controller
         return $this->canChange($p) && !$p->start_at->isToday();
     }
 
-    private function format(BookingPayment $p, $psychs, $consentIds): array
+    private function isAba(BookingPayment $p, $serviceNames): bool
+    {
+        $name = $serviceNames[$p->service_id] ?? self::SERVICE_NAMES[$p->service_id] ?? '';
+
+        return $p->service_id === 'aba'
+            || strtolower(preg_replace('/[^a-z0-9]/i', '', (string) $name)) === 'abatherapy';
+    }
+
+    private function isPsychotherapy(BookingPayment $p, $serviceNames): bool
+    {
+        $name = $serviceNames[$p->service_id] ?? self::SERVICE_NAMES[$p->service_id] ?? '';
+
+        return $p->service_id === 'psychotherapy'
+            || str_contains(strtolower(preg_replace('/[^a-z0-9]/i', '', (string) $name)), 'psychotherapy');
+    }
+
+    private function consentStatus(BookingPayment $p, $consentIds, $serviceNames): string
+    {
+        if (!$this->isAba($p, $serviceNames) && !$this->isPsychotherapy($p, $serviceNames)) {
+            return 'not_required';
+        }
+
+        return $consentIds->contains($p->id) ? 'submitted' : 'pending';
+    }
+
+    private function format(BookingPayment $p, $psychs, $consentIds, $serviceNames): array
 {
     $psych = $p->psychologist_user_id ? ($psychs[$p->psychologist_user_id] ?? null) : null;
+    $serviceName = self::SERVICE_NAMES[$p->service_id] ?? $serviceNames[$p->service_id] ?? $p->service_id;
 
     return [
         'id'                   => $p->id,
@@ -70,7 +96,7 @@ class ClientAppointmentController extends Controller
         'tab'                  => $this->tab($p),
         'label'                => $this->label($p),
         'service_id'           => $p->service_id,
-        'service_name'         => $p->assessment_type_name ? ((self::SERVICE_NAMES[$p->service_id] ?? $p->service_id) . ' (' . $p->assessment_type_name . ')') : (self::SERVICE_NAMES[$p->service_id] ?? $p->service_id),
+        'service_name'         => $p->assessment_type_name ? ($serviceName . ' (' . $p->assessment_type_name . ')') : $serviceName,
         'assessment_type'      => $p->assessment_type_name,
         'provider_id'          => $p->provider_id,
         'psychologist_user_id' => $p->psychologist_user_id,
@@ -87,9 +113,7 @@ class ClientAppointmentController extends Controller
         'receipt_url'          => $p->receipt_path
             ? PublicStorageUrl::fromPath((string) $p->receipt_path)
             : null,
-        'consent_status'       => !in_array($p->service_id, ['psychotherapy', 'aba'], true)
-            ? 'not_required'
-            : ($consentIds->contains($p->id) ? 'submitted' : 'pending'),
+        'consent_status'       => $this->consentStatus($p, $consentIds, $serviceNames),
         'reschedule_count'     => $p->reschedule_count,
         'cancel_reason'        => $p->cancel_reason,
         'can_reschedule'       => $this->canChange($p),
@@ -100,6 +124,13 @@ class ClientAppointmentController extends Controller
 private function consentLookup($rows)
 {
     return ConsentForm::whereIn('booking_payment_id', $rows->pluck('id'))->pluck('booking_payment_id');
+}
+
+private function serviceNameLookup($rows)
+{
+    return DB::table('services')
+        ->whereIn('slug', $rows->pluck('service_id')->unique())
+        ->pluck('name', 'slug');
 }
     private function psychLookup($rows)
     {
@@ -131,9 +162,10 @@ private function consentLookup($rows)
 
         $psychs   = $this->psychLookup($rows);
         $consents = $this->consentLookup($rows);
+        $serviceNames = $this->serviceNameLookup($rows);
 
         return [
-            'appointments' => $rows->map(fn ($p) => $this->format($p, $psychs, $consents))->values(),
+            'appointments' => $rows->map(fn ($p) => $this->format($p, $psychs, $consents, $serviceNames))->values(),
         ];
         }));
     }
@@ -167,7 +199,8 @@ private function consentLookup($rows)
                 ['client_name' => trim($user->first_name . ' ' . $user->last_name), 'reason' => $reason]
             );
 
-              return response()->json(['appointment' => $this->format($p, $this->psychLookup(collect([$p])), $this->consentLookup(collect([$p])))]);
+              $rows = collect([$p]);
+              return response()->json(['appointment' => $this->format($p, $this->psychLookup($rows), $this->consentLookup($rows), $this->serviceNameLookup($rows))]);
         });
     }
 
@@ -257,7 +290,8 @@ private function consentLookup($rows)
                 ]
             );
 
-              return response()->json(['appointment' => $this->format($p, $this->psychLookup(collect([$p])), $this->consentLookup(collect([$p])))]);
+              $rows = collect([$p]);
+              return response()->json(['appointment' => $this->format($p, $this->psychLookup($rows), $this->consentLookup($rows), $this->serviceNameLookup($rows))]);
         });
     }
 }

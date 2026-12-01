@@ -28,6 +28,8 @@ class MessageSent implements ShouldBroadcast
         sort($ids);
         return [
             new PrivateChannel('chat.' . $ids[0] . '.' . $ids[1]),
+            new PrivateChannel('inbox.' . $this->message->sender_id),
+            new PrivateChannel('inbox.' . $this->message->receiver_id),
         ];
     }
 }

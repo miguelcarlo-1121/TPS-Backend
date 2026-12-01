@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use App\Services\SchedulingEngineService;
+use App\Support\TpsCache;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -28,6 +29,8 @@ class BookingPsychologistAssignmentTest extends TestCase
             $table->string('first_name')->nullable();
             $table->string('last_name')->nullable();
             $table->string('email')->nullable();
+            $table->string('phone')->nullable();
+            $table->text('background')->nullable();
             $table->string('password')->nullable();
             $table->string('role');
             $table->boolean('is_active')->default(true);
@@ -166,6 +169,35 @@ class BookingPsychologistAssignmentTest extends TestCase
 
         $response->assertCreated();
         $this->assertSame(3, $response->json('hold.provider_id'));
+    }
+
+    public function test_psychologist_picker_responses_include_profile_background(): void
+    {
+        $date = now()->addDays(3)->toDateString();
+        $client = $this->user('CLIENT');
+        $psychologist = $this->user('AFFILIATE');
+        DB::table('users')->where('id', $psychologist->id)->update([
+            'first_name' => 'Taylor',
+            'last_name' => 'Green',
+            'background' => 'I provide a supportive space for clients navigating life changes.',
+        ]);
+        $this->provider($psychologist, 1, $date);
+        TpsCache::invalidate('directory');
+
+        $this->getJson('/api/psychologists')
+            ->assertOk()
+            ->assertJsonPath(
+                'psychologists.0.background',
+                'I provide a supportive space for clients navigating life changes.'
+            );
+
+        $this->actingAs($client)
+            ->getJson("/api/booking/psychologists?date={$date}&start_time=09:00")
+            ->assertOk()
+            ->assertJsonPath(
+                'psychologists.0.background',
+                'I provide a supportive space for clients navigating life changes.'
+            );
     }
 
     public function test_admin_without_a_matching_schedule_is_excluded_before_workload_ranking(): void

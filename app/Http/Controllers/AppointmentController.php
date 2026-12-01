@@ -126,6 +126,7 @@ private function unfinished($q)
             'id'                 => $p->id,
             'reference'          => $p->reference,
             'state'              => $this->state($p),
+            'client_id'          => $p->user_id,
             'client_name'        => $profile->full_name ?? trim(($u->first_name ?? '') . ' ' . ($u->last_name ?? '')),
             'client_email'       => $profile->email ?? ($u->email ?? ''),
             'client_mobile'      => $profile->mobile ?? ($u->phone ?? ''),

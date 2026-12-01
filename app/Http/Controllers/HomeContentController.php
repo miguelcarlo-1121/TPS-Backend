@@ -33,6 +33,12 @@ class HomeContentController extends Controller
             'hero.ctaLabel'      => 'required|string|max:60',
             'hero.linkLabel'     => 'nullable|string|max:60',
 
+            'promotionalBanner'             => 'nullable|array',
+            'promotionalBanner.images'      => 'nullable|array|max:5',
+            'promotionalBanner.images.*'    => 'required|array',
+            'promotionalBanner.images.*.id' => 'nullable|string|max:60',
+            'promotionalBanner.images.*.image' => 'required|string|max:500',
+
             'steps'              => 'required|array|min:1|max:6',
             'steps.*.id'         => 'nullable|string|max:60',
             'steps.*.icon'       => 'required|in:select,calendar,connect,sprout',
@@ -76,6 +82,12 @@ class HomeContentController extends Controller
             $existing = data_get($row?->content, 'about');
             if ($existing) {
                 $data['about'] = $existing;
+            }
+        }
+        if (!isset($data['promotionalBanner'])) {
+            $existing = data_get($row?->content, 'promotionalBanner');
+            if ($existing) {
+                $data['promotionalBanner'] = $existing;
             }
         }
 
